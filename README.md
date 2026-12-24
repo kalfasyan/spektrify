@@ -1,4 +1,26 @@
-# spektrify
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/logo-dark.svg">
+    <img src="docs/img/logo-light.svg" alt="spektrify" height="96">
+  </picture>
+</h1>
+
+<p align="center">
+  <a href="https://github.com/kalfasyan/spektrify/actions/workflows/ci.yml"><img src="https://github.com/kalfasyan/spektrify/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/python%20coverage-%E2%89%A5%2085%25-2ea44f" alt="Python test coverage: CI fails below 85%"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.10%20%E2%80%93%203.13-3776ab?logo=python&amp;logoColor=white" alt="Python 3.10 to 3.13"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-6b5bff" alt="License: GPL-3.0"></a>
+  <a href="https://spektrify.vercel.app"><img src="https://img.shields.io/badge/try%20it-online%20demo-ff5a5a" alt="Try the online demo"></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/core-NumPy-013243?logo=numpy&amp;logoColor=white" alt="Core in NumPy">
+  <img src="https://img.shields.io/badge/UI-Svelte%205-ff3e00?logo=svelte&amp;logoColor=white" alt="UI in Svelte 5">
+  <img src="https://img.shields.io/badge/3D-three.js-000000?logo=threedotjs&amp;logoColor=white" alt="3D with three.js">
+  <img src="https://img.shields.io/badge/rendering-WebGL2-990000?logo=webgl&amp;logoColor=white" alt="Rendering with WebGL2">
+  <a href="https://github.com/astral-sh/uv"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json" alt="uv"></a>
+  <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json" alt="Ruff"></a>
+</p>
 
 A fast, friendly viewer for multispectral and hyperspectral cubes. It runs in your browser
 from a local Python process. Scrub through channels, compare spectra, look at the cube in 3D,

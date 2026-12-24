@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 First release (to be tagged `v0.1.0`).
 
 ### Added
+- A logo, used in the README, the app's top bar and the browser tab icon.
 - `calibrate` corrects for a white reference taken at another exposure time (`exposure=`,
   `white_exposure=`), and `saturation=` turns clipped pixels into NaN instead of a wrong
   reflectance.
