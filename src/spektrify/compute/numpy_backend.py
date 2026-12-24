@@ -184,6 +184,29 @@ class NumpyAnalyzer:
             res[key] = out
         return res
 
+    def _is_edge(self, i: int, axis: int) -> bool:
+        """Is the jump at line ``i`` a straight object edge rather than a defective line?
+
+        Both make a large second difference. A defective line differs from both neighbours in
+        the same direction, or, when a few lines wide, the old level returns within 5 pixels.
+        Across an edge neither happens. ``axis`` is 2 for columns, 1 for rows.
+        """
+        data, n = self.cube.data, self.cube.data.shape[axis]
+
+        def change(j: int, k: int) -> np.ndarray:
+            """Typical difference between lines ``j`` and ``k`` in every band."""
+            return nanmedian(np.take(data, j, axis=axis) - np.take(data, k, axis=axis), axis=1)
+
+        before, after = change(i, i - 1), change(i, i + 1)
+        jump = np.maximum(np.maximum(np.abs(before), np.abs(after)), 1e-12)
+        spike = np.where(before * after > 0, np.minimum(np.abs(before), np.abs(after)), 0)
+        if np.nanmedian(spike / jump) > 0.5:
+            return False
+        pairs = [(i + k, i - 1) for k in range(2, 6)] + [(i - k, i + 1) for k in range(2, 6)]
+        return not any(
+            np.nanmedian(np.abs(change(j, k)) / jump) < 0.25 for j, k in pairs if 0 <= j < n
+        )
+
     @cached_property
     def quality(self) -> dict[str, Any]:
         """Per-band quality metrics plus human-readable flags for suspicious bands."""
@@ -197,10 +220,12 @@ class NumpyAnalyzer:
         stripes = self.stripe_profiles
         # Lines that are off in (nearly) every band are sensor-level defects; report them
         # separately so they don't make every band look striped.
-        bad_cols = _line_defects(np.median(np.abs(stripes["columns"]), axis=0))
-        bad_rows = _line_defects(np.median(np.abs(stripes["rows"]), axis=0))
+        odd_cols = _line_defects(np.median(np.abs(stripes["columns"]), axis=0))
+        odd_rows = _line_defects(np.median(np.abs(stripes["rows"]), axis=0))
+        bad_cols = [x for x in odd_cols if not self._is_edge(x, axis=2)]
+        bad_rows = [y for y in odd_rows if not self._is_edge(y, axis=1)]
         keep = np.ones(self.cube.width, dtype=bool)
-        for x in bad_cols:
+        for x in odd_cols:
             keep[max(0, x - 1) : x + 2] = False
         cols = np.abs(stripes["columns"][:, keep]) if keep.any() else np.zeros((c, 1))
         stripe_score = np.percentile(cols, 99.5, axis=1)

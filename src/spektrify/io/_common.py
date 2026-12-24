@@ -56,4 +56,6 @@ def pick_cube_key(shapes: dict[str, tuple[int, ...]], dataset: str | None) -> st
     ]
     if not candidates:
         raise ValueError(f"No 2-D or 3-D array found. Arrays: {dict(shapes.items())}")
-    return max(candidates, key=lambda k: int(np.prod(shapes[k])))
+    # A photo stored next to the cube can be the larger array, so prefer more than 4 channels.
+    spectral = [k for k in candidates if min(shapes[k][0], shapes[k][-1]) > 4]
+    return max(spectral or candidates, key=lambda k: int(np.prod(shapes[k])))

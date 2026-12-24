@@ -1,4 +1,4 @@
-"""HDF5 reader (also MATLAB v7.3 files). Recognises spektro's raw-mosaic format."""
+"""HDF5 reader (also MATLAB v7.3 files). Recognises raw snapshot-mosaic frames."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ class HDF5Reader:
             f.visititems(visit)
             tile = None
             if dataset is None and len(shapes.get("mosaic_image", ())) == 2:
-                # spektro's raw format: a snapshot mosaic plus its central wavelengths.
+                # A raw snapshot-mosaic frame plus the central wavelength of each filter.
                 key = "mosaic_image"
                 tile = _tile_for(small.get("central_wavelengths"))
             else:

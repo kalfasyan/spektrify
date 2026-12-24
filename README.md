@@ -24,7 +24,7 @@ repository on every push ([docs/site.md](docs/site.md)).
 
 ```bash
 spektrify demo demo.h5          # synthetic 192×256×96 cube with planted artefacts (or .npz)
-spektrify demo raw.h5 --raw     # the same scene as a raw 4×4 snapshot mosaic, spektro layout
+spektrify demo raw.h5 --raw     # the same scene as a raw 4×4 snapshot mosaic
 ```
 
 For real close-range scenes, try [ICVL](https://icvl.cs.bgu.ac.il/pages/researches/hyperspectral-imaging.html)
@@ -41,7 +41,7 @@ To use it on a remote GPU box, run `spektrify view cube.h5 --no-browser` there, 
 ### Raw sensor data and preprocessing
 
 ```bash
-spektrify view raw.h5                               # spektro raw mosaic: demosaiced automatically
+spektrify view raw.h5                               # raw mosaic + its wavelengths: demosaiced on open
 spektrify view raw.npy --mosaic 4 --demosaic bilinear   # any 2-D mosaic, full resolution
 spektrify view cube.hdr -s calibrate:dark=dark.hdr,white=white.hdr -s bin:2
 spektrify steps                                     # list steps and their parameters
@@ -52,7 +52,7 @@ pipeline live (steps that need a file get a Browse button).
 
 | Step | What it does |
 | --- | --- |
-| `calibrate` | Reflectance from dark and white references (`dark=`, `white=`: number, spectrum or cube file) |
+| `calibrate` | Reflectance from dark and white references (`dark=`, `white=`: number, spectrum or cube file). Corrects for different exposure times (`exposure=`, `white_exposure=`) and turns clipped pixels into NaN (`saturation=`) |
 | `flatfield` | Divide out uneven illumination, from a frame (`frame=`) or a smooth surface estimated from the data |
 | `whitebalance` | Equalise bands with a gray patch (`x0,y0,x1,y1`), a reference spectrum or gray-world |
 | `badpixels` | Repair hot / dead pixels, dead rows and columns, NaN |
@@ -60,7 +60,7 @@ pipeline live (steps that need a file get a Browse button).
 | `align` | Register bands to a reference band (phase correlation), or apply `shifts=` from a file |
 | `smooth` | Savitzky-Golay smoothing along the spectrum; `deriv=1` or `2` for derivatives |
 | `snv`, `msc`, `absorbance` | Per-pixel normalisation, scatter correction, −log10(R) |
-| `clip`, `crop`, `bands`, `bin` | Per-band percentile cap (as in spektro), crop, band range, pixel binning |
+| `clip`, `crop`, `bands`, `bin` | Per-band percentile cap, crop, band range, pixel binning |
 
 A typical lab order is `badpixels → calibrate → flatfield → align → destripe → smooth / snv`:
 
