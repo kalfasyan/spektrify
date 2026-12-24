@@ -86,3 +86,6 @@ addopts = "-q --tb=short --strict-markers"
 [tool.coverage.run]
 source = ["spektrify"]
 branch = true
+
+[tool.coverage.report]
+fail_under = 85  # the README badge states this number: change both together

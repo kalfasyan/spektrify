@@ -1,6 +1,7 @@
 <script>
   import { ctl, store } from '../lib/controller.svelte.js';
   import Icon from './Icon.svelte';
+  import Logo from './Logo.svelte';
   import { learn } from '../lib/learn.svelte.js';
   import { SITE } from '../lib/api.js';
 
@@ -21,7 +22,7 @@
 
 <header id="topbar">
   <div class="brand">
-    <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><defs><linearGradient id="bg" x1="0" x2="1"><stop offset="0" stop-color="#6b5bff" /><stop offset=".5" stop-color="#33d1a0" /><stop offset="1" stop-color="#ff5d5d" /></linearGradient></defs><path d="M4 10l12-6 12 6-12 6z" fill="url(#bg)" /><path d="M4 10v12l12 6V16z" fill="#2a3341" /><path d="M28 10v12l-12 6V16z" fill="#3a4657" /></svg>
+    <Logo size={24} />
     <span>spektr<b>ify</b></span>
   </div>
   <button class="file-chip" title={SITE ? 'A built-in demo cube' : s.meta?.source || 'Open a cube (Ctrl+O)'} onclick={openDialog}>
