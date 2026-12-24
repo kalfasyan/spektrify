@@ -15,9 +15,16 @@ reading = [
 title = "A derivative is a difference"
 figure = { kind = "kernel", op = "dx" }
 text = """
-An edge is a place where brightness changes quickly. On a pixel grid, the derivative is a
-difference between neighbours. The **Sobel** operator takes the difference left to right and
-averages it over three rows to resist noise: `dx(nm(800))`.
+The last two lessons averaged neighbours to remove noise. Taking their difference instead
+finds the places where the image changes: the edges.
+
+An edge is a place where brightness changes quickly. How fast something changes is what
+mathematicians call the **derivative**. On a pixel grid it is simply the difference between
+neighbours: along a row reading 10, 10, 10, 50, 90, 90, the differences are 0, 0, 40, 40, 0,
+large exactly where the edge is.
+
+The **Sobel** operator takes this left-to-right difference and averages it over three rows,
+so that one noisy pixel can't fake an edge: `dx(nm(800))`.
 
 The diverging colour map shows the sign: red where the image gets brighter to the right,
 blue where it gets darker, pale where nothing changes.
@@ -28,20 +35,23 @@ show = { mode = "math", mathExpr = "dx(nm(800))", cmap = "diverging" }
 kind = "choice"
 prompt = "The leaf is bright in the near infrared. Why is its left edge red and its right edge blue?"
 options = [
-  "Going right, you enter the bright leaf on its left edge and leave it on its right edge",
-  "The leaf is lit from the left",
-  "The colour map is reversed on one side",
+  "The leaf is lit from the left, so its left edge is the brightest",
+  "The colour map is reversed on the right half of the image",
+  "dx is positive entering the bright leaf and negative leaving it",
 ]
-answer = 0
+answer = 2
 success = "Right. dx is positive entering a bright object and negative leaving it. Horizontal edges barely show in dx; dy catches those."
 retry = "Follow a row from left to right: where does the value go up, and where down?"
 
 [[steps]]
 title = "Gradient magnitude"
 text = """
-Combine both directions into the **gradient magnitude** `sqrt(dx² + dy²)`:
-`grad(nm(800))`. It is large on every outline, whatever its direction. The direction of the
-gradient (`atan2(dy, dx)`) points across the edge, from dark to bright.
+`dx` only sees edges that cross a row; `dy`, the top-to-bottom difference, sees the
+others. Together they form the **gradient**: an arrow at each pixel pointing in the
+direction where brightness rises fastest, that is, across the edge from dark to bright. Its
+length, the **gradient magnitude**, is how steep the change is. By Pythagoras it is
+`sqrt(dx² + dy²)`: `grad(nm(800))`. It is large on every outline, whatever its direction.
+(Its direction is `atan2(dy, dx)`, the angle of the arrow.)
 """
 show = { mode = "math", mathExpr = "grad(nm(800))", cmap = "gray" }
 
@@ -51,10 +61,13 @@ text = """
 Differences between neighbours magnify anything that changes from pixel to pixel, which is
 exactly what noise does. On the noisy band 4 the gradient is pure static:
 `grad(b[4])`. Try `grad(gauss(b[4], 2))` in the band-math box: smooth first, then
-differentiate, and the outlines come back.
+differentiate, and the outlines come back. σ sets the scale of the edges you find: a small
+σ keeps fine edges (and some noise), a large σ smooths both away and leaves only the coarse
+outlines.
 
-Because convolution is associative, *blur then differentiate* is one filter: the
-**derivative of a Gaussian**, the standard edge filter.
+Both steps are convolutions, and two convolutions in a row can always be merged into one
+kernel. So *blur, then take differences* is a single filter, the **derivative of a
+Gaussian**: the standard edge filter.
 """
 show = { mode = "math", mathExpr = "grad(b[4])", cmap = "gray" }
 
@@ -62,11 +75,11 @@ show = { mode = "math", mathExpr = "grad(b[4])", cmap = "gray" }
 kind = "choice"
 prompt = "What does a larger σ in the smoothing step do to the edges you find?"
 options = [
+  "More, finer edges: the smoothing makes them easier to see",
   "Fewer, coarser edges: fine detail and noise are smoothed away",
-  "More and finer edges",
-  "Nothing",
+  "The same edges as before, only with less noise in between them",
 ]
-answer = 0
+answer = 1
 success = "Right. σ picks the scale of the edges, a trade-off between noise and detail."
 retry = "Think about what blur removes before the derivative sees it."
 
@@ -93,13 +106,17 @@ retry = "Find an outline that is still bright in this image."
 title = "Second derivatives and Canny"
 figure = { kind = "kernel", op = "laplace" }
 text = """
-The **Laplacian** (`laplace`) is the second derivative: zero on flat areas and even ramps,
-crossing zero right on an edge. Smoothed first (*Laplacian of Gaussian*), its zero crossings
+The **Laplacian** (`laplace`) takes differences twice: it measures how fast the change
+itself changes, the way acceleration is the change of speed. It is zero on flat areas and
+on even ramps, and it swings from positive to negative right on an edge (a **zero
+crossing**). Smoothed first (*Laplacian of Gaussian*), its zero crossings
 give thin, closed outlines (Marr and Hildreth).
 
 **Canny's detector** is the classic recipe: Gaussian smoothing, gradient, **non-maximum
 suppression** (keep only the peak across each edge, so edges are one pixel thin) and
 **hysteresis** (a high threshold to start an edge, a lower one to continue it).
+
+Next, *Sharpening* uses the same differences to make edges look crisper.
 """
 show = { mode = "math", mathExpr = "laplace(gauss(nm(800), 2))", cmap = "diverging" }
 
@@ -107,9 +124,9 @@ show = { mode = "math", mathExpr = "laplace(gauss(nm(800), 2))", cmap = "divergi
 kind = "choice"
 prompt = "Why does Canny use two thresholds?"
 options = [
-  "Weak edge pixels are kept only if they connect to strong ones, so edges don't break up and isolated noise is dropped",
-  "One threshold is for horizontal edges, the other for vertical",
-  "To run faster",
+  "Weak edge pixels are kept only where they connect to strong ones",
+  "One threshold is for horizontal edges, the other for vertical ones",
+  "One threshold finds rising edges, the other finds falling ones",
 ]
 answer = 0
 success = "Exactly. Hysteresis uses connectivity as evidence: a faint pixel on a strong edge is probably real."

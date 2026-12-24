@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import warnings
 from dataclasses import dataclass
 
 import numpy as np
 
+from spektrify._numeric import nanmean
 from spektrify.model import Cube
 from spektrify.preprocess import references as refs
 from spektrify.preprocess.base import param, register_step
@@ -30,7 +30,9 @@ class Clip:
 
 
 @register_step(
-    "calibrate", "Reflectance from dark and white references: (x − dark) / (white − dark)."
+    "calibrate",
+    "Reflectance from dark and white references: (x − dark) / (white − dark), "
+    "scaled for exposure time.",
 )
 @dataclass(frozen=True)
 class Calibrate:
@@ -42,17 +44,40 @@ class Calibrate:
     )
     clamp: bool = param(False, "Set negative reflectance (noise below the dark level) to 0.")
     eps: float = param(1e-6, "Where white − dark is smaller than this, the result is NaN.")
+    exposure: float = param(
+        0.0, "Exposure time of the image. Set both times if they differ (same unit)."
+    )
+    white_exposure: float = param(0.0, "Exposure time of the white reference.")
+    saturation: float = param(
+        0.0, "Raw values at or above this are clipped and become NaN (0 = don't check)."
+    )
 
     def __call__(self, cube: Cube) -> Cube:
+        scale = self._exposure_scale()
         dark = refs.per_band(self.dark, cube, what="dark reference")
         data = cube.data - dark
+        if self.saturation > 0:
+            data = np.where(cube.data >= self.saturation, np.nan, data)
         if refs.is_set(self.white):
-            span = refs.per_band(self.white, cube, what="white reference") - dark
-            span = np.where(np.abs(span) > self.eps, span, np.nan)
-            data = data / span
+            white = refs.per_band(self.white, cube, what="white reference")
+            span = np.where(np.abs(white - dark) > self.eps, white - dark, np.nan)
+            if self.saturation > 0:
+                span = np.where(white >= self.saturation, np.nan, span)
+            data = data / span * scale
         if self.clamp:
             np.maximum(data, 0, out=data, where=np.isfinite(data))
         return cube.with_data(data)
+
+    def _exposure_scale(self) -> np.float32:
+        """A longer white exposure makes the sample look too dark by the same factor."""
+        times = (self.exposure, self.white_exposure)
+        if times == (0, 0):
+            return np.float32(1)
+        if min(times) <= 0:
+            raise ValueError("set both exposure and white_exposure, as positive times")
+        if not refs.is_set(self.white):
+            raise ValueError("exposure times need a white reference")
+        return np.float32(self.white_exposure / self.exposure)
 
 
 @register_step("crop", "Keep a rectangle of the image (0 for x1 / y1 means up to the edge).")
@@ -98,6 +123,4 @@ class Bin:
         if not hh or not ww:
             raise ValueError("bin factor is larger than the image")
         blocks = cube.data[:, : hh * f, : ww * f].reshape(c, hh, f, ww, f)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN blocks stay NaN
-            return cube.with_data(np.nanmean(blocks, axis=(2, 4)))
+        return cube.with_data(nanmean(blocks, axis=(2, 4)))  # all-NaN blocks stay NaN

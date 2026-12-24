@@ -40,6 +40,16 @@ def test_band_math_expressions(demo: Cube) -> None:
         an.band_math("b[999]")
 
 
+def test_summary_maps_are_memoised_and_read_only(demo: Cube) -> None:
+    an = create_analyzer(demo)
+    mean = an.summary_map("mean")
+    assert an.summary_map("mean") is mean and not mean.flags.writeable
+    np.testing.assert_allclose(mean, np.nanmean(demo.data, axis=0), rtol=1e-6)
+    np.testing.assert_allclose(an.band_math("mean - std"), mean - an.summary_map("std"))
+    with pytest.raises(ValueError):
+        an.summary_map("median")
+
+
 def test_products_shapes(demo: Cube) -> None:
     an = create_analyzer(demo)
     hw = (demo.height, demo.width)
@@ -84,3 +94,26 @@ def test_register_backend(demo: Cube) -> None:
     assert calls == [demo]
     with pytest.raises(ValueError):
         create_analyzer(demo, "nope")
+
+
+@pytest.mark.parametrize("blur", [1, 3])
+def test_quality_tells_straight_edges_from_bad_lines(blur: int) -> None:
+    rng = np.random.default_rng(0)
+    patches = rng.uniform(0.1, 0.9, (8, 3, 4)).repeat(40, 1).repeat(40, 2)
+    kernel = np.ones(blur) / blur
+    for axis in (1, 2):
+        patches = np.apply_along_axis(
+            lambda v: np.convolve(np.pad(v, blur // 2, mode="edge"), kernel, "valid"), axis, patches
+        )
+    chart = patches + rng.normal(0, 0.004, patches.shape)
+    q = create_analyzer(Cube(chart)).quality
+    assert q["bad_columns"] == [] and q["bad_rows"] == []
+
+    chart[:, :, 60] *= 0.7  # a weak column, a hot row and a column defect 3 pixels wide
+    chart[:, 100, :] += 0.2
+    chart[:, :, 140:143] *= 0.6
+    q = create_analyzer(Cube(chart)).quality
+    assert q["bad_rows"] == [100]
+    assert 60 in q["bad_columns"]
+    wide = set(q["bad_columns"]) - {60}
+    assert wide and wide <= set(range(139, 144))  # its edges: 139/140 and 142/143

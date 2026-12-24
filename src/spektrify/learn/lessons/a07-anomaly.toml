@@ -14,8 +14,19 @@ reading = [
 title = "The RX detector"
 figure = { kind = "scatter", show = "anomaly" }
 text = """
-**RX** learns what the scene looks like on average (the mean spectrum and how bands vary
-together) and scores every pixel by how far it is from that: its *Mahalanobis distance*.
+Clustering and unmixing describe the common materials of a scene. Anomaly detection looks
+for the pixels that fit none of them.
+
+**RX** learns what the scene looks like on average (the mean spectrum, and how the bands
+vary together) and scores every pixel by how far it is from that average.
+
+"How far" is measured in a fair way. Compare heights: a person 10 cm taller than average is
+unremarkable, but a newborn 10 cm longer than average would be extraordinary, because
+newborns vary much less. RX does the same in every direction of spectrum space: a step in a
+direction where the scene's spectra normally vary a lot counts for little, and the same step
+in a direction where they hardly vary counts for a lot. This is the **Mahalanobis
+distance**, distance measured in units of the scene's own spread. So anything unlike the bulk of the scene, a rare material or a faulty pixel, scores
+high.
 Bright means unusual.
 
 Global RX models the whole scene as one bell-shaped (Gaussian) cloud. Real scenes hold
@@ -42,11 +53,11 @@ show = { mode = "anomaly", anomaly = "rx", anomalyTop = 0.2 }
 kind = "choice"
 prompt = "RX also flags the saturated white square left of the leaf. Why?"
 options = [
-  "They are targets too",
-  "Sensor defects are unlike the background as well, so they look anomalous",
-  "RX is broken",
+  "Defects differ from the background too, so they score high",
+  "The square is a real target hidden in the scene",
+  "RX simply flags the brightest pixels in the image, whatever they are",
 ]
-answer = 1
+answer = 0
 success = "Right. Repair defects first (or expect them in the results), otherwise they crowd out real targets."
 retry = "RX only knows 'different from the scene', not why."
 
@@ -55,5 +66,8 @@ title = "PCA residual"
 text = """
 Another way: keep the top *k* principal components as a model of the scene and look at what
 they **can't** explain. Rare materials end up in the residual.
+
+Without labels, these methods can only say 'unusual'. Next, *Supervised classification*
+uses labelled examples to say what a pixel is.
 """
 show = { mode = "anomaly", anomaly = "residual", anomalyK = 3, anomalyTop = 0 }
