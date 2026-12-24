@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows
 First release (to be tagged `v0.1.0`).
 
 ### Added
+- `calibrate` corrects for a white reference taken at another exposure time (`exposure=`,
+  `white_exposure=`), and `saturation=` turns clipped pixels into NaN instead of a wrong
+  reflectance.
 - Phone and portrait-tablet layout (up to 900 px wide): a bottom bar switches between Learn,
   Image, Adjust and Spectrum, each showing the image on top and one panel under it, so a lesson
   and the viewer it changes are on screen together. Pinch to zoom the image, tap to pin a pixel,
@@ -60,12 +63,12 @@ First release (to be tagged `v0.1.0`).
 - Browser-based viewer: band / RGB / PCA / anomaly / similarity / stats / band-math display,
   spectra and line profiles, all-channels grid, 3D slice cube, volume rendering and PCA
   cloud, and a data-quality dashboard.
-- Readers for .npy / .npz, HDF5, MATLAB, TIFF and ENVI, including spektro's raw mosaic HDF5
+- Readers for .npy / .npz, HDF5, MATLAB, TIFF and ENVI, including raw snapshot-mosaic HDF5
   files (the macropixel size is inferred from the number of filters).
-- Demosaicing methods for snapshot-mosaic sensors: `block` (as in spektro) and `bilinear`
+- Demosaicing methods for snapshot-mosaic sensors: `block` and `bilinear`
   (full sensor resolution, channels co-registered).
-- Preprocessing pipeline with registered, composable steps: `clip` (spektro's per-band
-  percentile clipper), `calibrate` (dark / white reference), `crop`, `bands`, `bin`. Usable
+- Preprocessing pipeline with registered, composable steps: `clip` (a per-band
+  percentile cap), `calibrate` (dark / white reference), `crop`, `bands`, `bin`. Usable
   from Python (`Pipeline`), the CLI (`--step`) and the viewer's Preprocess panel.
 - More preprocessing steps for lab / close-range imaging: `badpixels` (hot / dead pixels,
   dead rows and columns, NaN), `flatfield` (from a frame or estimated), `whitebalance`
@@ -79,7 +82,7 @@ First release (to be tagged `v0.1.0`).
 - Command line built with Typer: `spektrify view | info | quality | convert | demo | steps`,
   with `--json` output and `quality --strict` (exit code 1 on issues) for scripts and CI.
 - `spektrify demo` writes an example cube with planted artefacts to .h5 / .npz, or with
-  `--raw` a spektro-style 4×4 mosaic HDF5 to try demosaicing on.
+  `--raw` a 4×4 mosaic HDF5 to try demosaicing on.
 - Writers: `save_cube()` (.npz / .h5, H×W×C + wavelengths), `save_raw_mosaic()` and
   `mosaic()` (the inverse of block demosaicing).
 - Python API: `show()` / `Viewer.update()` for notebooks, `serve()`, `load_cube()`.
@@ -96,3 +99,9 @@ First release (to be tagged `v0.1.0`).
   (`spektrify._numeric`); unused frontend helpers removed.
 
 [Unreleased]: https://github.com/kalfasyan/spektrify/commits/main
+
+### Fixed
+- The quality report no longer calls straight object edges (a colour chart, a tile border)
+  row or column defects.
+- Files that hold a colour photo next to a spectral cube open the cube, even when the photo
+  is the larger array.

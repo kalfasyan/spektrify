@@ -37,7 +37,7 @@ def save_cube(cube: Cube, path: str | Path) -> Path:
 
 
 def save_raw_mosaic(mosaic: np.ndarray, wavelengths: np.ndarray, path: str | Path) -> Path:
-    """Write a 2-D sensor frame in spektro's raw HDF5 layout (``mosaic_image`` +
+    """Write a 2-D sensor frame as HDF5 (``mosaic_image`` +
     ``central_wavelengths``), which :func:`spektrify.io.load_cube` demosaics on open."""
     import h5py
 

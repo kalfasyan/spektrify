@@ -106,8 +106,8 @@ def test_demosaic_errors() -> None:
     assert {"block", "bilinear"} <= set(demosaic_methods())
 
 
-def test_spektro_raw_mosaic_file(tmp_path) -> None:
-    """spektro's HDF5 layout: ``mosaic_image`` (H, W) + ``central_wavelengths`` (t²)."""
+def test_raw_mosaic_file(tmp_path) -> None:
+    """Raw mosaic HDF5 layout: ``mosaic_image`` (H, W) + ``central_wavelengths`` (t²)."""
     h5py = pytest.importorskip("h5py")
     cube = np.random.rand(10, 12, 25).astype(np.float32)
     wl = np.linspace(600, 900, 25)
@@ -151,3 +151,12 @@ def test_photo_demo_is_a_linear_three_band_cube() -> None:
     assert float(np.max(cube.data)) <= 1.0
     assert abs(float(srgb_to_linear(np.array(0.5))) - 0.214) < 1e-3  # mid-grey is 21% light
     assert cube.meta["labels"].shape == (256, 256)
+
+
+def test_cube_is_preferred_over_a_larger_photo(tmp_path) -> None:
+    photo, cube = np.zeros((60, 80, 3)), np.random.rand(20, 30, 8)
+    np.savez(tmp_path / "both.npz", photo=photo, spectral=cube)
+    assert load_cube(tmp_path / "both.npz").data.shape == (8, 20, 30)
+    assert load_cube(tmp_path / "both.npz", dataset="photo").n_bands == 3
+    np.savez(tmp_path / "only.npz", photo=photo)
+    assert load_cube(tmp_path / "only.npz").n_bands == 3

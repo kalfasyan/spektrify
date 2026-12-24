@@ -1,6 +1,6 @@
 """File loading: a registry of format readers plus :func:`load_cube`.
 
-Built-in readers: NumPy (.npy/.npz), HDF5 (.h5/.hdf5, incl. spektro raw mosaics), MATLAB
+Built-in readers: NumPy (.npy/.npz), HDF5 (.h5/.hdf5, incl. raw snapshot mosaics), MATLAB
 (.mat), ENVI (.hdr + data) and TIFF. Add a format with :func:`register_reader`.
 """
 

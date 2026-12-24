@@ -295,8 +295,7 @@ def demo(
     raw: Annotated[
         bool,
         typer.Option(
-            help="Write a raw 4×4 snapshot-mosaic frame in spektro's HDF5 layout instead, "
-            "to try demosaicing."
+            help="Write a raw 4×4 snapshot-mosaic frame (HDF5) instead, to try demosaicing."
         ),
     ] = False,
     size: Annotated[str, typer.Option(help="Image size as HxW.")] = "192x256",

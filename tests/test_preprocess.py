@@ -9,6 +9,7 @@ import pytest
 
 from spektrify.model import Cube
 from spektrify.preprocess import Pipeline, make_step, param, register_step, step_schema
+from spektrify.preprocess.steps import Calibrate
 
 
 @pytest.fixture
@@ -78,6 +79,28 @@ def test_calibrate(cube: Cube, tmp_path) -> None:
     np.save(tmp_path / "bad.npy", np.ones(3))
     with pytest.raises(ValueError, match="3 values"):
         make_step("calibrate", {"dark": str(tmp_path / "bad.npy")})(cube)
+
+
+def test_calibrate_corrects_for_exposure(cube: Cube) -> None:
+    dark, scene = 10.0, np.random.default_rng(0).uniform(0.1, 0.9, cube.data.shape)
+    short = cube.with_data(dark + 25 * scene)  # a quarter of the white tile's exposure
+    p = {"dark": dark, "white": dark + 100, "exposure": 2, "white_exposure": 8}
+    np.testing.assert_allclose(make_step("calibrate", p)(short).data, scene, rtol=1e-4)
+    for bad in ({"exposure": 2}, {"exposure": 2, "white_exposure": -1}):
+        with pytest.raises(ValueError, match="both"):
+            make_step("calibrate", {"white": 100, **bad})(short)
+    with pytest.raises(ValueError, match="white reference"):
+        make_step("calibrate", {"exposure": 1, "white_exposure": 2})(short)
+
+
+def test_calibrate_marks_clipped_pixels(cube: Cube) -> None:
+    raw, white = np.full((2, 4, 5), 50.0), np.full((2, 4, 5), 100.0)
+    raw[0, 1, 1], white[1, 2, 2] = 255, 255
+    step = Calibrate(white=white, saturation=255)
+    out = step(Cube(raw)).data
+    assert np.isnan(out[0, 1, 1]) and np.isnan(out[1, 2, 2]) and np.isnan(out).sum() == 2
+    assert out[0, 0, 0] == pytest.approx(0.5)
+    assert np.isfinite(Calibrate(white=white)(Cube(raw)).data).all()  # off by default
 
 
 def test_custom_step_is_discoverable(cube: Cube) -> None:
