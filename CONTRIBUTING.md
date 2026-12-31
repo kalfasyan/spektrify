@@ -19,6 +19,21 @@ uv run pytest
 
 Optional: `uvx pre-commit install` runs ruff on every commit.
 
+### Scientific validation
+
+```bash
+uv run pytest tests/scientific_validation tests/test_ground_truth.py tests/test_metrics.py tests/test_contracts.py
+uv run python scripts/benchmark.py --no-external
+uv run python scripts/performance_audit.py
+# Regenerate only when intentionally changing the independent reference equations:
+uv run python scripts/generate_reference_data.py
+```
+
+Keep expected values independent of the implementation under test. External Spectral Python
+checks are optional; a skipped external track must not be reported as a pass. New preprocessing
+steps must declare their domain and invalid-value behavior, and processed cubes should retain
+structured provenance through `save_cube()`.
+
 ## UI
 
 ```bash

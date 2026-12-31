@@ -7,7 +7,9 @@ This module has no I/O and no analysis code, so every other layer can depend on 
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -31,7 +33,9 @@ class Cube:
         if self.wavelengths is not None:
             wl = np.asarray(self.wavelengths, dtype=np.float64).ravel()
             if wl.size != self.n_bands:
-                wl = None
+                raise ValueError(f"wavelengths has {wl.size} values; cube has {self.n_bands} bands")
+            if not np.isfinite(wl).all():
+                raise ValueError("wavelengths must contain only finite values")
             self.wavelengths = wl
 
     @property
@@ -59,17 +63,33 @@ class Cube:
 
     def with_data(self, data: ArrayLike, **changes: Any) -> Cube:
         """A new cube with ``data`` (``(C, H, W)``), a copy of the metadata, and optionally
-        other fields changed (e.g. ``wavelengths=...``)."""
-        return replace(self, data=np.asarray(data), meta=dict(self.meta), **changes)
+        other fields changed (e.g. ``wavelengths=...``).
+
+        If a caller intentionally changes the band count without supplying a new axis, the old
+        axis is cleared rather than silently retained.  Direct constructor mismatches still
+        raise instead of being hidden.
+        """
+        new_data = np.asarray(data)
+        if (
+            "wavelengths" not in changes
+            and self.wavelengths is not None
+            and new_data.ndim == 3
+            and new_data.shape[0] != self.n_bands
+        ):
+            changes["wavelengths"] = None
+        return replace(self, data=new_data, meta=dict(self.meta), **changes)
 
     def json_meta(self) -> dict[str, Any]:
-        """The JSON-serialisable subset of ``meta``."""
+        """The JSON-serialisable subset of ``meta``.
+
+        Raw arrays (for example label maps) stay server-side.  Nested provenance records and
+        tagged array parameters are retained so they can be written next to a processed cube.
+        """
         out = {}
         for k, v in self.meta.items():
-            if isinstance(v, (str, int, float, bool)) or v is None:
-                out[k] = v
-            elif isinstance(v, (list, tuple)) and all(isinstance(x, (str, int, float)) for x in v):
-                out[k] = list(v)
+            value = _meta_json_value(v)
+            if value is not _OMIT:
+                out[k] = value
         return out
 
     @classmethod
@@ -111,6 +131,36 @@ class Cube:
             source=source,
             meta=meta,
         )
+
+
+_OMIT = object()
+
+
+def _meta_json_value(value: Any) -> Any:
+    """Recursively retain metadata that can be represented without dropping provenance."""
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, Path):
+        return str(value)
+    if isinstance(value, np.ndarray):
+        return _OMIT
+    if isinstance(value, Mapping):
+        out = {}
+        for key, item in value.items():
+            encoded = _meta_json_value(item)
+            if encoded is not _OMIT:
+                out[str(key)] = encoded
+        return out
+    if isinstance(value, (list, tuple)):
+        out = []
+        for item in value:
+            encoded = _meta_json_value(item)
+            if encoded is not _OMIT:
+                out.append(encoded)
+        return out
+    return _OMIT
 
 
 def _len_or_none(x: ArrayLike | None) -> int | None:

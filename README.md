@@ -95,6 +95,34 @@ In Python, call a step directly to pass arrays: `Calibrate(dark=dark_arr, white=
 Accepted reference files: `.npy`, `.csv` / `.txt` and every cube format; sizes are checked and
 mismatches give a clear error.
 
+Every step also has an explicit `invalid=` policy: `nan` (the default; missing values follow the
+step's documented NaN-aware rule), `zero` (replace non-finite values before processing), or
+`raise` (reject them). Domains and step-specific rules are available in `spektrify steps --json`
+and [docs/algorithms.md](docs/algorithms.md).
+
+### Scientific validation and provenance
+
+```python
+from spektrify.metrics import spectral_preservation
+
+report = spectral_preservation(reference.data, processed.data)  # axis=0 for (C, H, W)
+print(report["rmse"], report["correlation"], report["spectral_angle"])
+```
+
+The metrics use pairwise-finite samples by default; undefined results are NaN rather than a
+perfect score. Equation-derived reference datasets and analytical ground-truth tests are in
+`src/spektrify/reference_data` and `tests/test_ground_truth.py`. Run the reproducible benchmark
+with `python scripts/benchmark.py`; optional Spectral Python and ENVI cross-checks are reported
+as skipped when their dependencies are unavailable. See [docs/SCIENTIFIC_AUDIT.md](docs/SCIENTIFIC_AUDIT.md)
+for confirmed fixes, [docs/SCIENTIFIC_VALIDATION.md](docs/SCIENTIFIC_VALIDATION.md) for
+independent checks and performance measurements, and
+[docs/IMPLEMENTATION_REPORT.md](docs/IMPLEMENTATION_REPORT.md) for the final results and remaining
+scientific limitations.
+
+`spektrify convert` embeds structured preprocessing records and all effective parameters in
+NPZ/HDF5 output, so processed cubes retain their provenance. See
+[docs/algorithms.md](docs/algorithms.md#exported-preprocessing-provenance) for the format.
+
 ### Jobs from the shell
 
 ```bash

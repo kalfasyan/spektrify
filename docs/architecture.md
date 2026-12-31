@@ -2,7 +2,8 @@
 
 spektrify has four layers. Each one talks to the next only through a small, documented
 contract, so any of them can be rewritten (in Rust, on the GPU, in another UI framework)
-without touching the rest.
+without touching the rest. See [algorithms.md](algorithms.md) for the complete spatial/spectral
+catalog, invalid-value policies, reference-data workflow, benchmark and provenance format.
 
 ```
  file ──► io ──► Cube ──► preprocess ──► Cube ──► compute ──► server/routes ──► HTTP ──► frontend
@@ -15,10 +16,14 @@ without touching the rest.
 
 | Module | Role | Depends on |
 | --- | --- | --- |
-| `model.py` | `Cube`: band-major float32 `(C, H, W)` data, wavelengths or band axis, name, source, metadata. `Cube.from_array()` guesses `hwc` / `chw`. | numpy |
-| `io/` | One reader per format. `base.py` defines `Reader` (`suffixes`, `read(path, *, dataset)` → `RawArray`) and the registry. `load_cube()` picks a reader by suffix, applies layout and demosaicing. `synthetic.py` makes the demo cubes (`DEMOS`: the `scene` and a raw `capture`), each with a label map for the lessons. `writers.py` saves cubes (`save_cube`) and raw mosaics (`save_raw_mosaic`). | model |
+| `model.py` | `Cube`: band-major float32 `(C, H, W)` data, wavelengths or band axis, name, source, metadata. `Cube.from_array()` guesses `hwc` / `chw`. JSON metadata retains nested provenance but excludes raw arrays. | numpy |
+| `algorithms.py` | Public spatial/spectral domain catalog for preprocessing, compute, I/O and metrics; backed by tests. | preprocess registry |
+| `metrics.py` | Pairwise-invalid spectral RMSE, MAE, correlation, spectral angle and preservation reports. | numpy |
+| `reference_data/` | Equation-derived analytic datasets, manifest and lossless loader for ground-truth tests and validation notebooks. | numpy, importlib.resources |
+| `_metadata.py` | Versioned JSON metadata and lossless tagged NumPy parameter encoding shared by pipelines and writers. | numpy, stdlib |
+| `io/` | One reader per format. `base.py` defines `Reader` (`suffixes`, `read(path, *, dataset)` → `RawArray`) and the registry. `load_cube()` picks a reader by suffix, applies layout and demosaicing. `synthetic.py` makes the demo cubes (`DEMOS`: the `scene` and a raw `capture`), each with a label map for the lessons. `writers.py` saves cubes (`save_cube`) with embedded provenance and raw mosaics (`save_raw_mosaic`). NPZ/HDF5 readers restore `spektrify_metadata`. | model, _metadata |
 | `io/demosaic.py` | Snapshot-mosaic demosaicing methods by name: `block` (one pixel per macropixel) and `bilinear` (full resolution, co-registered channels). `mosaic()` is the inverse of `block`. | numpy |
-| `preprocess/` | `base.py`: the step registry (`register_step`, `param`, `step_schema`) and `Pipeline` (parse CLI specs, JSON round trip, `apply`). `steps.py`: `clip`, `calibrate`, `crop`, `bands`, `bin`. `corrections.py`: `badpixels`, `flatfield`, `whitebalance`, `destripe`, `align`. `spectral.py`: `smooth`, `snv`, `msc`, `absorbance`. `references.py`: the one loader for external files (dark / white, flat frames, spectra, shifts). `_ops.py`: the array kernels behind the steps as plain NumPy functions, so any of them can be replaced by a faster implementation. Steps never mutate their input. | model, io |
+| `preprocess/` | `base.py`: the step registry (`register_step`, `param`, `step_schema`) with domain and invalid-value contracts, plus `Pipeline` (parse CLI specs, JSON round trip, `apply`, effective records). Every registered step records its parameters and provenance. `steps.py`: `clip`, `calibrate`, `crop`, `bands`, `bin`. `corrections.py`: `badpixels`, `flatfield`, `whitebalance`, `destripe`, `align`. `spectral.py`: `smooth`, `snv`, `msc`, `absorbance`. `references.py`: the one loader for external files (dark / white, flat frames, spectra, shifts). `_ops.py`: the array kernels behind the steps as plain NumPy functions, so any of them can be replaced by a faster implementation. Steps never mutate their input. | model, io, _metadata |
 | `learn/` | Interactive lessons. `lessons/*.toml` are the content; `model.py` validates a file into frozen dataclasses; `catalog.py` loads the bundled lessons plus extra folders; `checks.py` resolves band references for a cube and grades answers (answers never reach the browser). Format: [learn.md](learn.md). | preprocess, model |
 | `compute/` | `base.py` defines the `Analyzer` protocol (stats, quality, PCA, RX, SAM, band math, regions, line profiles, 3-D data). `numpy_backend.py` is the reference implementation. `bandmath.py` is a whitelisted AST evaluator (no `eval`); `imageops.py` holds the image functions it can call (filters, edges, FFT, morphology, regions, Harris, k-means), plain NumPy and replaceable one function at a time. `regions.py` rasterises UI shapes to masks. | model |
 | `server/session.py` | The raw cube, the preprocessing pipeline, the lesson catalog, the cube on display (raw → pipeline), its analyzer, a product cache and a `generation` counter (bumped on every swap so open tabs reload). Thread-safe. | compute, preprocess |

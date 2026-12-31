@@ -1,0 +1,95 @@
+{
+  "datasets": [
+    {
+      "arrays": {
+        "dark": "calibration_dark",
+        "expected": "calibration_expected",
+        "input": "calibration_input",
+        "white": "calibration_white"
+      },
+      "description": "Dark/white reflectance calibration",
+      "name": "calibration",
+      "tolerance": 1e-06
+    },
+    {
+      "arrays": {
+        "expected": "binning_expected",
+        "input": "binning_input",
+        "invalid_expected": "binning_invalid_expected",
+        "invalid_input": "binning_invalid_input"
+      },
+      "description": "Exact 2x2 binning and missing-value block",
+      "name": "binning",
+      "tolerance": 1e-06
+    },
+    {
+      "arrays": {
+        "derivative_expected": "smooth_derivative_expected",
+        "expected": "smooth_expected",
+        "input": "smooth_input",
+        "wavelengths": "smooth_wavelengths"
+      },
+      "description": "Quadratic Savitzky-Golay smoothing and derivative",
+      "name": "smooth",
+      "tolerance": 2e-05
+    },
+    {
+      "arrays": {
+        "expected": "snv_expected",
+        "flat_expected": "snv_flat_expected",
+        "flat_input": "snv_flat_input",
+        "input": "snv_input"
+      },
+      "description": "SNV of proportional spectra and a flat spectrum",
+      "name": "snv",
+      "tolerance": 2e-05
+    },
+    {
+      "arrays": {
+        "expected": "msc_expected",
+        "input": "msc_input",
+        "reference": "msc_reference"
+      },
+      "description": "Multiplicative scatter correction against a known reference",
+      "name": "msc",
+      "tolerance": 2e-05
+    },
+    {
+      "arrays": {
+        "expected": "absorbance_expected",
+        "input": "absorbance_input"
+      },
+      "description": "Floor-limited \u2212log10 reflectance",
+      "name": "absorbance",
+      "tolerance": 1e-06
+    },
+    {
+      "arrays": {
+        "angle": "metrics_angle",
+        "correlation": "metrics_correlation",
+        "mae": "metrics_mae",
+        "processed": "metrics_processed",
+        "reference": "metrics_reference",
+        "reference_rms": "metrics_reference_rms",
+        "relative_rmse": "metrics_relative_rmse",
+        "rmse": "metrics_rmse",
+        "valid_fraction": "metrics_valid_fraction"
+      },
+      "description": "Analytic RMSE, MAE, correlation, SAM and relative error",
+      "name": "metrics",
+      "tolerance": 2e-05
+    },
+    {
+      "arrays": {
+        "expected": "envi_expected",
+        "input": "envi_input",
+        "wavelengths": "envi_wavelengths"
+      },
+      "description": "ENVI BIP/HWC input and expected CHW cube",
+      "name": "envi",
+      "tolerance": 1e-06
+    }
+  ],
+  "description": "Deterministic analytic reference data; expected values are equation-derived.",
+  "format_version": 1
+}

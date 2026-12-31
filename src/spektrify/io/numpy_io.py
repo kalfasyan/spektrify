@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
+from spektrify._metadata import METADATA_KEY, metadata_from_value
 from spektrify.io._common import pick_cube_key, pick_wavelengths, sidecar_wavelengths
 from spektrify.io.base import RawArray, register_reader
 
@@ -25,7 +26,8 @@ class NpzReader:
             items = {k: z[k] for k in z.files}
         key = pick_cube_key({k: v.shape for k, v in items.items()}, dataset)
         wl = pick_wavelengths({k: v for k, v in items.items() if k != key})
-        return RawArray(items[key], wl, meta={"dataset": key})
+        embedded = metadata_from_value(items[METADATA_KEY]) if METADATA_KEY in items else {}
+        return RawArray(items[key], wl, meta={**embedded, "dataset": key})
 
 
 register_reader(NpyReader())

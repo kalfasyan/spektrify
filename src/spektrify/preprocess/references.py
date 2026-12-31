@@ -13,6 +13,7 @@ from typing import Literal
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from spektrify._numeric import nanmean
 from spektrify.model import Cube
 
 Spec = str | float | ArrayLike
@@ -23,6 +24,11 @@ _TEXT = (".txt", ".csv")
 def is_set(spec: Spec | None) -> bool:
     """False for ``None`` and the empty string (an unset optional file parameter)."""
     return not (spec is None or (isinstance(spec, str) and not spec.strip()))
+
+
+def _finite_nanmean(array: np.ndarray, axis: int | tuple[int, ...]) -> np.ndarray:
+    """Average finite values only; both NaN and infinity are missing."""
+    return nanmean(np.where(np.isfinite(array), array, np.nan), axis=axis)
 
 
 def load_array(spec: Spec) -> NDArray[np.float32]:
@@ -77,7 +83,7 @@ def per_band(spec: Spec, cube: Cube, *, what: str = "reference") -> NDArray[np.f
     if ref.ndim == 3:
         if ref.shape == cube.data.shape:
             return ref
-        ref = np.nanmean(ref.reshape(ref.shape[0], -1), axis=1)
+        ref = _finite_nanmean(ref.reshape(ref.shape[0], -1), axis=1)
     if ref.ndim == 2 and 1 in ref.shape:
         ref = ref.ravel()
     if ref.ndim != 1 or ref.size != cube.n_bands:
@@ -94,7 +100,7 @@ def spectrum(spec: Spec, cube: Cube, *, what: str = "reference") -> NDArray[np.f
     if ref.ndim == 0:
         return np.full(cube.n_bands, ref, dtype=np.float32)
     if ref.ndim == 3:
-        ref = np.nanmean(ref.reshape(ref.shape[0], -1), axis=1)
+        ref = _finite_nanmean(ref.reshape(ref.shape[0], -1), axis=1)
     ref = ref.ravel()
     if ref.size != cube.n_bands:
         raise ValueError(f"{what} has {ref.size} values, cube has {cube.n_bands} bands")
