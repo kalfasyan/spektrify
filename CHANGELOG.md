@@ -9,6 +9,13 @@ All notable changes to this project are documented here. The format follows
 First release (to be tagged `v0.1.0`).
 
 ### Added
+- Analytical ground-truth tests and equation-derived scientific reference datasets, plus
+  quantitative spectral-preservation metrics with explicit invalid-value semantics.
+- Explicit spatial/spectral/both domains and `invalid="nan" | "zero" | "raise"` contracts for
+  every built-in preprocessing step, including pairwise-valid MSC reference fitting.
+- Structured preprocessing provenance and lossless parameter export in NPZ/HDF5 cube files.
+- A reproducible numerical benchmark with optional Spectral Python and ENVI cross-checks; see
+  [docs/algorithms.md](docs/algorithms.md).
 - A logo, used in the README, the app's top bar and the browser tab icon.
 - `calibrate` corrects for a white reference taken at another exposure time (`exposure=`,
   `white_exposure=`), and `saturation=` turns clipped pixels into NaN instead of a wrong
@@ -106,3 +113,8 @@ First release (to be tagged `v0.1.0`).
   row or column defects.
 - Files that hold a colour photo next to a spectral cube open the cube, even when the photo
   is the larger array.
+- Calibration rejects non-positive reference spans and invalid numeric/reference inputs; MSC uses
+  finite-band fits with configurable minimum valid bands and never zero-fills missing references.
+- Invalid peak wavelengths, nonuniform wavelength axes, invalid flat-field gains, and analyzer SAM
+  inputs are handled explicitly. PCA/RX now expose sampling/validity assumptions and degenerate
+  fits return NaN instead of fictitious components. See [docs/SCIENTIFIC_AUDIT.md](docs/SCIENTIFIC_AUDIT.md).

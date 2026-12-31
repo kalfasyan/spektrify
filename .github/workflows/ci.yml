@@ -39,6 +39,8 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --python ${{ matrix.python }}
       - run: uv run pytest --cov --cov-report=term-missing:skip-covered
+      - name: Reproducible numerical benchmark
+        run: uv run python scripts/benchmark.py --no-external > benchmark.json
 
   ui:
     runs-on: ubuntu-latest

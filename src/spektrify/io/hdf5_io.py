@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from spektrify._metadata import METADATA_KEY, metadata_from_value
 from spektrify.io._common import WAVELENGTH_KEYS, pick_cube_key, pick_wavelengths
 from spektrify.io.base import RawArray, register_reader
 
@@ -37,13 +38,14 @@ class HDF5Reader:
                 key = pick_cube_key(shapes, dataset)
             ds = f[key]
             arr = ds[()]
+            embedded = metadata_from_value(f[METADATA_KEY][()]) if METADATA_KEY in f else {}
             wl = pick_wavelengths({k: v for k, v in small.items() if k != key})
             if wl is None:
                 for attr in WAVELENGTH_KEYS:
                     if attr in ds.attrs:
                         wl = np.asarray(ds.attrs[attr], dtype=float).ravel()
                         break
-        return RawArray(arr, wl, meta={"dataset": key}, mosaic_tile=tile)
+        return RawArray(arr, wl, meta={**embedded, "dataset": key}, mosaic_tile=tile)
 
 
 def _tile_for(wavelengths: np.ndarray | None, default: int = 4) -> int:

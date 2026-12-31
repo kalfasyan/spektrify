@@ -126,18 +126,34 @@ def poly_surface(img: F32, degree: int, step: int = 4) -> F32:
 
 
 def normalise_gain(gain: np.ndarray, min_gain: float) -> np.ndarray:
-    """Scale a gain image(s) to unit median over the last two axes, floored at ``min_gain``."""
-    med = nanmedian(gain, axis=(-2, -1))[..., None, None]
-    med = np.where(np.isfinite(med) & (med != 0), med, 1.0)
-    return np.maximum(gain / med, min_gain).astype(np.float32)
+    """Normalize positive gain images and invalidate non-positive/non-finite gains.
+
+    The median is computed over finite positive gains only.  Zero, negative and non-finite
+    pixels become NaN instead of being turned into a plausible correction.  A small but positive
+    normalized gain is floored at ``min_gain`` to limit noise amplification.
+    """
+    if not np.isfinite(min_gain) or not 0 < min_gain <= 1:
+        raise ValueError("min_gain must be a finite number in (0, 1]")
+    gain = np.asarray(gain, dtype=np.float64)
+    valid = np.isfinite(gain) & (gain > 0)
+    med = nanmedian(np.where(valid, gain, np.nan), axis=(-2, -1))[..., None, None]
+    med = np.where(np.isfinite(med) & (med > 0), med, np.nan)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        normalized = gain / med
+    normalized = np.where(valid & np.isfinite(normalized), normalized, np.nan)
+    normalized = np.where(np.isfinite(normalized) & (normalized < min_gain), min_gain, normalized)
+    return normalized.astype(np.float32)
 
 
 def band_gain_from_spectrum(ref: np.ndarray, target: float) -> F32:
-    """Per-band multiplier mapping ``ref`` to ``target`` (bands with a zero / invalid
-    reference are left unchanged)."""
+    """Per-band multiplier mapping ``ref`` to ``target``.
+
+    Zero, negative, near-zero (at most 1e-12), and non-finite reference values cannot define a
+    physically usable gain and produce NaN rather than silently leaving a band unchanged.
+    """
     ref = np.asarray(ref, dtype=np.float64)
-    ok = np.isfinite(ref) & (np.abs(ref) > 1e-12)
-    gain = np.ones_like(ref)
+    ok = np.isfinite(ref) & (ref > 1e-12)
+    gain = np.full(ref.shape, np.nan, dtype=np.float64)
     gain[ok] = target / ref[ok]
     return gain.astype(np.float32)
 
@@ -185,12 +201,16 @@ def savgol_matrix(n: int, window: int, order: int, deriv: int, delta: float = 1.
     rows evaluate the polynomial fitted to the first / last window, so no data is lost
     at the edges.
     """
-    if window % 2 == 0 or window < 3:
-        raise ValueError("window must be odd and ≥ 3")
+    if not isinstance(window, (int, np.integer)) or window % 2 == 0 or window < 3:
+        raise ValueError("window must be an odd integer ≥ 3")
+    if not isinstance(order, (int, np.integer)) or order < 0:
+        raise ValueError("order must be a non-negative integer")
     if order >= window:
         raise ValueError("order must be smaller than window")
-    if not 0 <= deriv <= order:
-        raise ValueError("deriv must be between 0 and order")
+    if not isinstance(deriv, (int, np.integer)) or not 0 <= deriv <= order:
+        raise ValueError("deriv must be an integer between 0 and order")
+    if not np.isfinite(delta) or (deriv > 0 and delta == 0):
+        raise ValueError("delta must be finite and non-zero for derivatives")
     if window > n:
         raise ValueError(f"window ({window}) is larger than the number of bands ({n})")
     half = window // 2
@@ -221,22 +241,43 @@ def snv(data: F32) -> F32:
     return out.astype(np.float32)
 
 
-def msc(data: F32, ref: np.ndarray) -> F32:
-    """Multiplicative scatter correction: fit every pixel spectrum as ``a + b·ref`` and
-    return ``(x − a) / b``."""
-    ref = ref.astype(np.float64)
-    r = ref - ref.mean()
-    denom = float((r**2).sum())
-    if denom <= 1e-24:
+def msc(data: F32, ref: np.ndarray, *, min_valid_bands: int = 2) -> F32:
+    """Fit ``x = a + b·ref`` per pixel and return ``(x − a) / b``.
+
+    Bands where either the pixel or reference is non-finite are omitted from that pixel's
+    fit.  The fitted correction can still be applied to other finite bands; if fewer than
+    ``min_valid_bands`` usable bands or no reference structure remain, the affected output is
+    NaN.  A globally flat/empty reference is rejected because no meaningful scatter model exists.
+    """
+    if not isinstance(min_valid_bands, (int, np.integer)) or min_valid_bands < 2:
+        raise ValueError("min_valid_bands must be an integer ≥ 2")
+    if min_valid_bands > data.shape[0]:
+        raise ValueError("min_valid_bands cannot exceed the number of bands")
+    ref = np.asarray(ref, dtype=np.float64)
+    if ref.shape != (data.shape[0],):
+        raise ValueError(f"reference must have {data.shape[0]} bands; got {ref.shape}")
+    finite_ref = np.isfinite(ref)
+    if finite_ref.sum() < min_valid_bands:
+        raise ValueError("reference has fewer than min_valid_bands finite bands")
+    if float(np.ptp(ref[finite_ref])) <= 1e-24:
         raise ValueError("the reference spectrum is flat; MSC needs a spectrum with structure")
     x = data.astype(np.float64)
-    xm = x.mean(axis=0)
-    b = ((x - xm) * r[:, None, None]).sum(axis=0) / denom
-    a = xm - b * ref.mean()
+    r = ref[:, None, None]
+    valid = np.isfinite(x) & np.isfinite(r)
+    count = valid.sum(axis=0)
+    safe_count = np.where(count > 0, count, 1)
+    r_mean = np.where(valid, r, 0.0).sum(axis=0) / safe_count
+    x_mean = np.where(valid, x, 0.0).sum(axis=0) / safe_count
+    r_center = np.where(valid, r - r_mean, 0.0)
+    x_center = np.where(valid, x - x_mean, 0.0)
+    denom = (r_center**2).sum(axis=0)
+    b = np.full(count.shape, np.nan, dtype=np.float64)
     with np.errstate(divide="ignore", invalid="ignore"):
+        np.divide((r_center * x_center).sum(axis=0), denom, out=b, where=denom > 1e-24)
+        a = x_mean - b * r_mean
         out = (x - a) / b
-    out[:, ~(np.abs(b) > 1e-12)] = np.nan
-    return out.astype(np.float32)
+    usable = (count >= min_valid_bands) & (denom > 1e-24) & (np.abs(b) > 1e-12) & np.isfinite(x)
+    return np.where(usable, out, np.nan).astype(np.float32)
 
 
 # ------------------------------------------------------------------ registration

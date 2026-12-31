@@ -20,6 +20,7 @@ from spektrify._numeric import finite_list as _clean
 from spektrify._numeric import nanmean, nanmedian, robust_sigma
 from spektrify.compute import capture, imageops
 from spektrify.compute.bandmath import safe_eval
+from spektrify.metrics import spectral_angle as _spectral_angle_metric
 from spektrify.model import Cube
 
 F32 = NDArray[np.float32]
@@ -131,7 +132,7 @@ class NumpyAnalyzer:
     @cached_property
     def mean_spectrum(self) -> NDArray[np.float64]:
         s = self.samples
-        return s.mean(0) if s.size else np.zeros(self.cube.n_bands)
+        return s.mean(0) if s.size else np.full(self.cube.n_bands, np.nan)
 
     # ------------------------------------------------------------------ quality
 
@@ -290,45 +291,72 @@ class NumpyAnalyzer:
     # ------------------------------------------------------------------ PCA family
 
     def pca(self, k: int = 10) -> dict[str, Any]:
-        """Principal components fitted on a pixel sample (k clipped to the band count)."""
-        k = int(max(1, min(k, self.cube.n_bands)))
+        """Fit PCA on a deterministic complete-case pixel sample.
+
+        Pixels with any invalid band are excluded from fitting; this avoids imputation but can
+        introduce complete-case sampling bias when missingness is not random.  The result includes
+        ``n_samples``, ``missing_policy`` and ``valid`` so callers can distinguish a real fit from
+        an insufficient/degenerate one.  Degenerate fits return NaN arrays rather than fictitious
+        identity components and unit eigenvalues.
+        """
+        c = self.cube.n_bands
+        k = int(max(1, min(k, c))) if c else 1
         with self._lock:
             if k in self._pca_cache:
                 return self._pca_cache[k]
             s = self.samples
-            mean = s.mean(0) if s.size else np.zeros(self.cube.n_bands)
-            if s.shape[0] < 2:
-                comps = np.eye(self.cube.n_bands)[:k]
-                ev = np.ones(k)
-                total = float(k)
-            else:
-                cov = np.cov(s - mean, rowvar=False)
-                cov = np.atleast_2d(cov)
-                w, v = np.linalg.eigh(cov)
-                order = np.argsort(w)[::-1]
-                w, v = w[order], v[:, order]
-                # Deterministic sign: largest loading positive.
-                signs = np.sign(v[np.argmax(np.abs(v), axis=0), np.arange(v.shape[1])])
-                v = v * np.where(signs == 0, 1, signs)
-                comps, ev, total = v[:, :k].T, np.maximum(w[:k], 0), float(np.maximum(w, 0).sum())
+            n_samples = int(s.shape[0])
+            if c == 0 or n_samples < 2:
+                res = self._degenerate_pca(k, n_samples)
+                self._pca_cache[k] = res
+                return res
+            mean = s.mean(axis=0)
+            cov = np.atleast_2d(np.cov(s, rowvar=False))
+            if not np.isfinite(cov).all():
+                res = self._degenerate_pca(k, n_samples)
+                self._pca_cache[k] = res
+                return res
+            w, v = np.linalg.eigh(cov)
+            order = np.argsort(w)[::-1]
+            w, v = w[order], v[:, order]
+            total = float(np.maximum(w, 0).sum())
+            if not np.isfinite(total) or total <= 0:
+                res = self._degenerate_pca(k, n_samples)
+                self._pca_cache[k] = res
+                return res
+            # Deterministic sign: largest loading positive.
+            signs = np.sign(v[np.argmax(np.abs(v), axis=0), np.arange(v.shape[1])])
+            v = v * np.where(signs == 0, 1, signs)
+            comps = v[:, :k].T
+            ev = np.maximum(w[:k], 0)
             res = {
                 "mean": mean,
                 "components": comps,  # (k, C)
                 "eigenvalues": ev,
-                "explained": (ev / total if total > 0 else ev * 0).tolist(),
+                "explained": (ev / total).tolist(),
+                "n_samples": n_samples,
+                "missing_policy": "complete-case",
+                "valid": True,
             }
             self._pca_cache[k] = res
             return res
 
+    def _degenerate_pca(self, k: int, n_samples: int) -> dict[str, Any]:
+        """An explicit invalid PCA result for insufficient or zero-variance samples."""
+        c = self.cube.n_bands
+        return {
+            "mean": np.full(c, np.nan),
+            "components": np.full((k, c), np.nan),
+            "eigenvalues": np.full(k, np.nan),
+            "explained": np.full(k, np.nan).tolist(),
+            "n_samples": n_samples,
+            "missing_policy": "complete-case",
+            "valid": False,
+        }
+
     def _flat_filled(self) -> NDArray[np.float32]:
-        """``(C, H*W)`` data with non-finite values replaced by the band mean."""
-        flat = self.cube.data.reshape(self.cube.n_bands, -1)
-        if self.finite_mask.all():
-            return flat
-        filled = flat.copy()
-        bad = ~np.isfinite(filled)
-        filled[bad] = np.take(self.mean_spectrum.astype(np.float32), np.nonzero(bad)[0])
-        return filled
+        """Return raw ``(C, H*W)`` data; invalid pixels are masked, never imputed."""
+        return self.cube.data.reshape(self.cube.n_bands, -1)
 
     def project(self, k: int = 3, offset: int = 0) -> F32:
         """Component score maps ``(k, H, W)`` starting at component ``offset``."""
@@ -340,18 +368,34 @@ class NumpyAnalyzer:
         scores[:, ~self.finite_mask] = np.nan
         return scores.astype(np.float32)
 
-    def rx(self, k: int | None = None) -> F32:
-        """Global Reed–Xiaoli anomaly score (Mahalanobis distance in PCA space)."""
+    def rx(self, k: int | None = None, *, regularization: float = 1e-12) -> F32:
+        """Global, PCA-reduced Reed–Xiaoli anomaly score.
+
+        This is a diagonal Mahalanobis solve in the retained PCA basis, not full-dimensional RX
+        when ``k < C``.  The component count is limited by the complete-case sample rank, and a
+        relative eigenvalue floor regularizes singular/ill-conditioned covariance.  Invalid
+        pixels and insufficient/degenerate fits return NaN; no local background model is used.
+        """
+        if not np.isfinite(regularization) or not 0 < regularization < 1:
+            raise ValueError("regularization must be a finite number in (0, 1)")
         c = self.cube.n_bands
-        k = int(min(k or min(c, 30), c))
+        if c == 0:
+            return np.full((self.cube.height, self.cube.width), np.nan, dtype=np.float32)
+        requested = min(c, 30) if k is None else int(k)
+        rank_limit = max(1, self.samples.shape[0] - 1)
+        k = int(max(1, min(requested, c, rank_limit)))
         p = self.pca(k)
-        ev = np.maximum(
-            np.asarray(p["eigenvalues"]), 1e-12 * max(1e-30, float(np.max(p["eigenvalues"])))
-        )
+        if not p["valid"]:
+            return np.full((self.cube.height, self.cube.width), np.nan, dtype=np.float32)
+        ev = np.asarray(p["eigenvalues"], dtype=np.float64)
+        largest = float(np.max(ev))
+        if not np.isfinite(largest) or largest <= 0:
+            return np.full((self.cube.height, self.cube.width), np.nan, dtype=np.float32)
+        safe_ev = np.maximum(ev, largest * regularization)
         scores = self.project(k)
         d2 = np.zeros(scores.shape[1:], dtype=np.float64)
         for i in range(k):
-            d2 += scores[i].astype(np.float64) ** 2 / ev[i]
+            d2 += scores[i].astype(np.float64) ** 2 / safe_ev[i]
         out = np.sqrt(d2).astype(np.float32)
         out[~self.finite_mask] = np.nan
         return out
@@ -374,24 +418,58 @@ class NumpyAnalyzer:
         err[~self.finite_mask] = np.nan
         return err.astype(np.float32)
 
-    def spectral_angle(self, reference: np.ndarray | None = None) -> F32:
-        """Spectral angle (radians) between every pixel and ``reference`` (default: scene mean)."""
-        ref = self.mean_spectrum if reference is None else np.asarray(reference, dtype=np.float64)
-        ref = ref.astype(np.float32)
-        flat = self._flat_filled()
-        dot = ref @ flat
-        norm = np.sqrt(np.sum(flat**2, axis=0)) * float(np.linalg.norm(ref))
-        with np.errstate(all="ignore"):
-            cos = np.clip(dot / norm, -1, 1)
-        ang = np.arccos(cos).reshape(self.cube.height, self.cube.width).astype(np.float32)
-        ang[~self.finite_mask] = np.nan
-        return ang
+    def spectral_angle(
+        self,
+        reference: np.ndarray | None = None,
+        *,
+        reference_wavelengths: np.ndarray | None = None,
+    ) -> F32:
+        """Spectral angle (radians) between every pixel and ``reference``.
+
+        The default reference is the complete-case scene mean.  Invalid bands are omitted
+        pairwise instead of imputed; zero-norm and all-invalid spectra return NaN.  If reference
+        wavelengths are supplied, they must match the cube's wavelength axis.
+        """
+        c = self.cube.n_bands
+        ref = (
+            np.asarray(self.mean_spectrum, dtype=np.float64)
+            if reference is None
+            else np.asarray(reference, dtype=np.float64)
+        )
+        if ref.ndim != 1 or ref.size != c:
+            raise ValueError(f"reference spectrum length must be {c}; got {ref.shape}")
+        if reference is None and not np.isfinite(ref).all():
+            return np.full((self.cube.height, self.cube.width), np.nan, dtype=np.float32)
+        if not np.isfinite(ref).all():
+            raise ValueError("reference spectrum must contain only finite values")
+        if reference_wavelengths is not None:
+            rw = np.asarray(reference_wavelengths, dtype=np.float64)
+            if rw.ndim != 1 or rw.size != c:
+                raise ValueError(f"reference wavelength axis length must be {c}")
+            if not np.isfinite(rw).all():
+                raise ValueError("reference wavelengths must be finite")
+            if self.cube.wavelengths is None:
+                raise ValueError("reference wavelengths require cube wavelength metadata")
+            if not np.allclose(rw, self.cube.axis, rtol=1e-6, atol=1e-9):
+                raise ValueError("reference wavelengths do not match cube wavelengths")
+        ref_cube = np.broadcast_to(ref[:, None, None], self.cube.data.shape)
+        angles = _spectral_angle_metric(self.cube.data, ref_cube, axis=0, invalid="nan")
+        return np.asarray(angles, dtype=np.float32)
 
     def spectral_gradient(self) -> F32:
-        """Mean absolute band-to-band difference per pixel: highlights spiky spectra."""
+        """Mean absolute finite band-to-band difference per pixel.
+
+        NaN/Inf differences are omitted.  A one-band cube has no spectral gradient: finite
+        pixels return zero for backward compatibility, while invalid pixels return NaN.
+        """
+        if self.cube.n_bands < 2:
+            if self.cube.n_bands == 0:
+                return np.full((self.cube.height, self.cube.width), np.nan, dtype=np.float32)
+            return np.where(np.isfinite(self.cube.data[0]), 0.0, np.nan).astype(np.float32)
         d = np.abs(np.diff(self.cube.data, axis=0))
+        d = np.where(np.isfinite(d), d, np.nan)
         with np.errstate(all="ignore"):
-            return np.nanmean(d, axis=0).astype(np.float32) if d.size else self.cube.data[0] * 0
+            return nanmean(d, axis=0).astype(np.float32)
 
     def summary_map(self, kind: str) -> F32:
         """Per-pixel statistic across bands: ``mean`` ``std`` ``max`` ``argmax`` (the axis
@@ -577,13 +655,22 @@ _SUMMARIES = {
 
 def _summary(cube: Cube, kind: str) -> np.ndarray:
     if kind == "argmax":
-        filled = np.where(np.isfinite(cube.data), cube.data, -np.inf)
-        return cube.axis[np.argmax(filled, axis=0)]
+        if cube.n_bands == 0:
+            return np.full(cube.data.shape[1:], np.nan, dtype=np.float64)
+        finite = np.isfinite(cube.data)
+        filled = np.where(finite, cube.data, -np.inf)
+        indices = np.argmax(filled, axis=0)
+        out = np.full(cube.data.shape[1:], np.nan, dtype=np.float64)
+        valid = finite.any(axis=0)
+        out[valid] = cube.axis[indices[valid]]
+        return out
     if kind not in _SUMMARIES:
         raise ValueError(f"Unknown summary {kind!r}")
+    # The cube contract treats both NaN and infinity as invalid, not just NaN.
+    finite_data = np.where(np.isfinite(cube.data), cube.data, np.nan)
     with np.errstate(all="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN pixels give NaN
-        return _SUMMARIES[kind](cube.data)
+        return _SUMMARIES[kind](finite_data)
 
 
 def _line_defects(dev: np.ndarray, thresh: float = 8.0) -> list[int]:

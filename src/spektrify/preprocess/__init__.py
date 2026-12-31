@@ -8,6 +8,9 @@ from spektrify.preprocess import corrections as _corrections  # noqa: F401  (reg
 from spektrify.preprocess import spectral as _spectral  # noqa: F401
 from spektrify.preprocess import steps as _steps  # noqa: F401
 from spektrify.preprocess.base import (
+    DOMAINS,
+    INVALID_POLICIES,
+    InvalidStep,
     Pipeline,
     Step,
     make_step,
@@ -16,4 +19,14 @@ from spektrify.preprocess.base import (
     step_schema,
 )
 
-__all__ = ["Pipeline", "Step", "make_step", "param", "register_step", "step_schema"]
+__all__ = [
+    "DOMAINS",
+    "INVALID_POLICIES",
+    "InvalidStep",
+    "Pipeline",
+    "Step",
+    "make_step",
+    "param",
+    "register_step",
+    "step_schema",
+]
